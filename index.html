@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google Sheets 記帳工具</title>
+    <meta
+      name="description"
+      content="使用 Google Sheets 作為資料來源的個人記帳工具。"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600;700&family=Outfit:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles/main.css" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script type="module" src="./scripts/app.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <div class="hero__content">
+          <p class="eyebrow">Personal Finance Dashboard</p>
+          <h1>Google Sheets 記帳工具</h1>
+          <p class="hero__lead">
+            用自己的 Google 帳號登入，直接把每日記帳寫進試算表，並即時查看每月收支與分類分析。
+          </p>
+          <div class="hero__actions">
+            <button id="loginButton" class="button button--primary" type="button">
+              連線 Google 試算表
+            </button>
+            <button id="logoutButton" class="button button--ghost" type="button" disabled>
+              登出
+            </button>
+            <button id="refreshButton" class="button button--secondary" type="button" disabled>
+              重新整理資料
+            </button>
+          </div>
+        </div>
+        <aside class="hero__panel">
+          <div class="status-card">
+            <span class="status-card__label">登入狀態</span>
+            <strong id="authStatusText">尚未登入</strong>
+            <p id="authHintText">請先在 scripts/config.js 填入 Google OAuth Client ID 與 Spreadsheet ID。</p>
+          </div>
+          <div class="status-card">
+            <span class="status-card__label">同步狀態</span>
+            <strong id="syncStatusText">尚未同步</strong>
+            <p id="syncHintText">完成登入後，系統會讀取欄位表與記帳紀錄。</p>
+          </div>
+        </aside>
+      </header>
+
+      <main class="dashboard-grid">
+        <section class="panel panel--form">
+          <div class="panel__header">
+            <div>
+              <p class="section-kicker">Daily Log</p>
+              <h2>新增記帳</h2>
+            </div>
+            <span class="panel__hint">ID 會自動使用 timestamp 產生</span>
+          </div>
+
+          <form id="transactionForm" class="transaction-form" novalidate>
+            <div class="form-grid">
+              <label>
+                日期
+                <input id="dateInput" name="date" type="date" required />
+              </label>
+              <label>
+                類型
+                <select id="typeInput" name="type" required>
+                  <option value="">請選擇類型</option>
+                </select>
+              </label>
+              <label>
+                分類
+                <select id="categoryInput" name="category" required>
+                  <option value="">請選擇分類</option>
+                </select>
+              </label>
+              <label>
+                支付方式
+                <select id="paymentInput" name="payment" required>
+                  <option value="">請選擇支付方式</option>
+                </select>
+              </label>
+              <label>
+                金額
+                <input
+                  id="amountInput"
+                  name="amount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="例如 120"
+                  required
+                />
+              </label>
+              <label class="form-grid__full">
+                說明
+                <input
+                  id="descriptionInput"
+                  name="description"
+                  type="text"
+                  maxlength="100"
+                  placeholder="例如 早餐店蛋餅大冰奶"
+                  required
+                />
+              </label>
+            </div>
+
+            <div id="formErrorBox" class="message message--error" hidden></div>
+            <div id="formSuccessBox" class="message message--success" hidden></div>
+
+            <div class="form-actions">
+              <button id="submitButton" class="button button--primary" type="submit" disabled>
+                儲存到 Google 試算表
+              </button>
+              <p class="form-actions__hint">欄位選項會來自「欄位表」工作表。</p>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel panel--summary">
+          <div class="panel__header panel__header--spaced">
+            <div>
+              <p class="section-kicker">Monthly Snapshot</p>
+              <h2>每月收支總覽</h2>
+            </div>
+            <label class="month-filter">
+              月份
+              <select id="monthSelect">
+                <option value="">尚無可選月份</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="stats-grid">
+            <article class="stat-tile stat-tile--income">
+              <span>收入</span>
+              <strong id="incomeTotal">NT$0</strong>
+            </article>
+            <article class="stat-tile stat-tile--expense">
+              <span>支出</span>
+              <strong id="expenseTotal">NT$0</strong>
+            </article>
+            <article class="stat-tile stat-tile--balance">
+              <span>結餘</span>
+              <strong id="balanceTotal">NT$0</strong>
+            </article>
+          </div>
+
+          <div class="chart-grid">
+            <div class="chart-card">
+              <div class="chart-card__header">
+                <h3>每月收入／支出趨勢</h3>
+                <p>依月份彙總所有紀錄</p>
+              </div>
+              <canvas id="monthlyChart" aria-label="每月收入與支出圖表"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-card__header">
+                <h3>支出分類分析</h3>
+                <p>顯示所選月份的支出分布</p>
+              </div>
+              <canvas id="categoryChart" aria-label="分類分析圖表"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel panel--table">
+          <div class="panel__header">
+            <div>
+              <p class="section-kicker">Recent Records</p>
+              <h2>近期記帳紀錄</h2>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>類型</th>
+                  <th>分類</th>
+                  <th>金額</th>
+                  <th>支付方式</th>
+                  <th>說明</th>
+                </tr>
+              </thead>
+              <tbody id="transactionsTableBody">
+                <tr>
+                  <td colspan="6" class="table-empty">登入後顯示最近 12 筆記帳資料。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel panel--table">
+          <div class="panel__header">
+            <div>
+              <p class="section-kicker">Monthly Ledger</p>
+              <h2>每月收入／支出表</h2>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>月份</th>
+                  <th>收入</th>
+                  <th>支出</th>
+                  <th>結餘</th>
+                  <th>筆數</th>
+                </tr>
+              </thead>
+              <tbody id="monthlyTableBody">
+                <tr>
+                  <td colspan="5" class="table-empty">登入後顯示每月收支彙整。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
